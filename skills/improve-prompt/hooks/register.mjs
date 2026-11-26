@@ -270,8 +270,36 @@ async function restore($) {
   redraw($);
 }
 
+// The controls: Improve (or Cancel rewrite), Undo, and a notice with Dismiss.
+function controls($, e) {
+  const { Box, Text, Button } = $.ui.resolve(e);
+  const buttons = pending ? [
+    Button({ key: 'cancel-improve', label: pending.cancelled ? 'Cancelling…' : 'Cancel rewrite',
+      plain: true, dimColor: true, disabled: pending.cancelled, onPress: () => {
+      log($, 'cancel-press', { live: Boolean(pending) });
+      if (pending) pending.cancelled = true;
+      notice = '';
+      redraw($);
+    } }),
+  ] : [
+    // No `disabled`: Button has no such prop in this engine, so it was never drawn. The
+    // press returns at once so the surface gets the Cancel drawing now, not after the
+    // whole rewrite settles.
+    Button({ key: 'improve-draft', label: 'Improve', plain: true, dimColor: true,
+      onPress: () => { improve($).catch(() => {}); } }),
+    ...(undo ? [Button({ key: 'undo-improve', label: 'Undo', plain: true, dimColor: true, onPress: () => restore($) })] : []),
+  ];
+  return [
+    Box({ flexDirection: 'row', gap: 1, children: buttons }),
+    ...(notice ? [Text({ dimColor: true, children: [notice] }),
+      Button({ key: 'dismiss-notice', label: 'Dismiss', plain: true, dimColor: true,
+        onPress: () => { notice = ''; redraw($); } })] : []),
+  ];
+}
+
 export function register(on, options = {}) {
   guidanceDirectory = typeof options.guidanceDirectory === 'string' ? options.guidanceDirectory : '';
+  const joinRow = typeof options.joinRow === 'string' ? options.joinRow.trim() : '';
   // A change is the draft's text changing, nothing else. Judge it by text, never by the
   // event's shape: the app also sends prompt.edit for cursor moves, selections and keys
   // that leave the text as it was, and prompt.submit for task notifications, scheduled
@@ -306,33 +334,29 @@ export function register(on, options = {}) {
     return next(e);
   });
 
+  // joinRow names another mod whose band row the controls join, at its right edge, in
+  // place of a row of their own. Empty keeps the row of their own.
+  if (joinRow) {
+    on('ui.render', { component: 'AbovePrompt', plugin: joinRow }, async ($, e, next) => {
+      const previous = await next(e);
+      if (held) land($);
+      if (e.props.hasSurvey) return previous;
+      const { Box } = $.ui.resolve(e);
+      return Box({ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 2, children: [
+        ...(previous ? [previous] : []),
+        Box({ flexDirection: 'row', alignItems: 'center', gap: 1, children: controls($, e) }),
+      ] });
+    });
+  }
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const previous = await next(e);
+    if (joinRow) return previous;
     if (held) land($);
     if (e.props.hasSurvey) return previous;
-    const { Box, Text, Button } = $.ui.resolve(e);
-    const buttons = pending ? [
-      Button({ key: 'cancel-improve', label: pending.cancelled ? 'Cancelling…' : 'Cancel rewrite',
-        plain: true, dimColor: true, disabled: pending.cancelled, onPress: () => {
-        log($, 'cancel-press', { live: Boolean(pending) });
-        if (pending) pending.cancelled = true;
-        notice = '';
-        redraw($);
-      } }),
-    ] : [
-      // No `disabled`: Button has no such prop in this engine, so it was never drawn. The
-      // press returns at once so the surface gets the Cancel drawing now, not after the
-      // whole rewrite settles.
-      Button({ key: 'improve-draft', label: 'Improve', plain: true, dimColor: true,
-        onPress: () => { improve($).catch(() => {}); } }),
-      ...(undo ? [Button({ key: 'undo-improve', label: 'Undo', plain: true, dimColor: true, onPress: () => restore($) })] : []),
-    ];
+    const { Box } = $.ui.resolve(e);
     return Box({ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 1, children: [
       ...(previous ? [previous] : []),
-      Box({ flexDirection: 'row', gap: 1, children: buttons }),
-      ...(notice ? [Text({ dimColor: true, children: [notice] }),
-        Button({ key: 'dismiss-notice', label: 'Dismiss', plain: true, dimColor: true,
-          onPress: () => { notice = ''; redraw($); } })] : []),
+      ...controls($, e),
     ] });
   });
 }

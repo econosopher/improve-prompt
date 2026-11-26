@@ -1,6 +1,6 @@
 {
   "name": "improve-prompt",
-  "version": "0.2.13",
+  "version": "0.2.14",
   "description": "Rewrite the current draft in the composer, with Undo and no task submission.",
   "license": "MIT",
   "author": {
@@ -11,6 +11,12 @@
       "type": "string",
       "title": "Shared guidance folder",
       "description": "Optional absolute path to an existing improve-prompt skill folder. Empty uses the bundled guidance.",
+      "default": ""
+    },
+    "joinRow": {
+      "type": "string",
+      "title": "Join another mod's band row",
+      "description": "Optional name of another mod (for example jev-triage) whose row above the prompt the Improve controls join, at its right edge, instead of a row of their own. Empty keeps their own row.",
       "default": ""
     }
   }

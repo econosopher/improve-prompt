@@ -399,3 +399,28 @@ test('text that changed unreported while rewriting keeps your text, no extra but
   assert.equal(h.state.text, 'something else entirely');
   assert.ok(!JSON.stringify(await h.render()).includes('replace-anyway'));
 });
+
+test('joinRow puts the controls in the named mod\'s row and leaves no row of their own', async () => {
+  const { register } = await import(`../../skills/improve-prompt/hooks/register.mjs?test=${++instance}`);
+  const renders = [];
+  register((name, matcher, fn) => { if (name === 'ui.render') renders.push({ matcher, fn }); return { catch() {} }; }, { joinRow: 'jev-triage' });
+  const joined = renders.find(r => r.matcher.plugin === 'jev-triage');
+  const own = renders.find(r => r.matcher.plugin === undefined);
+  assert.ok(joined && own);
+  const $ = { ui: { invalidate() {}, resolve: () => Object.fromEntries(['Box', 'Text', 'Button'].map(type => [type, props => ({ type, ...props })])) } };
+  const e = { props: { hasSurvey: false } };
+  const jev = { type: 'JevRow' };
+  const row = await joined.fn($, e, async () => jev);
+  assert.equal(row.children[0], jev);
+  assert.equal(row.justifyContent, 'space-between');
+  assert.equal(JSON.stringify(row).includes('improve-draft'), true);
+  assert.equal(await own.fn($, e, async () => null), null);
+  assert.equal(await joined.fn($, { props: { hasSurvey: true } }, async () => jev), jev);
+});
+
+test('without joinRow there is one band hook, on its own row', async () => {
+  const { register } = await import(`../../skills/improve-prompt/hooks/register.mjs?test=${++instance}`);
+  const renders = [];
+  register((name, matcher, fn) => { if (name === 'ui.render') renders.push(matcher); return { catch() {} }; }, {});
+  assert.deepEqual(renders, [{ component: 'AbovePrompt' }]);
+});

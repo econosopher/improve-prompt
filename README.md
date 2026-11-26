@@ -98,6 +98,10 @@ guidance with an existing installation, set the plugin’s optional
 `claude plugin configure improve-prompt@improve-prompt`. Leave it empty to use
 the bundled copy. Reload plugins after changing configuration.
 
+To put the controls at the right end of another mod's row instead of a row of their own,
+set the optional `joinRow` to that mod's name (for example `jev-triage`) with
+`claude plugin configure improve-prompt@improve-prompt`. Leave it empty for a row of their own.
+
 If another mod hides the button, its AbovePrompt handler must compose the result
 of `await next(e)` with its own controls. A handler that returns without calling
 `next` can hide later mods. Your existing status line can remain visible.

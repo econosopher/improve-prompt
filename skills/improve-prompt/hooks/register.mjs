@@ -4,6 +4,7 @@ let undo = null;
 // A finished rewrite waiting for the draft to come back into view (the box reads empty while
 // you are in another chat). It lands by itself once the box shows the original draft again.
 let held = null;
+let landTimer = null;
 let checking = false;
 let revision = 0;
 let notice = '';
@@ -158,12 +159,18 @@ async function improve($) {
     const answered = typeof reply === 'string' || reply?.isAnswered === true;
     const text = typeof reply === 'string' ? reply : answered ? reply.text : null;
     const result = parseReply(text);
-    if (!result || typeof result.prompt !== 'string' || typeof result.issue !== 'string') {
+    // Models often leave out the field that has nothing to say. A missing or null field reads
+    // as empty; any other type, or a reply with neither field, is still refused.
+    const kind = v => v === null ? 'null' : typeof v;
+    const kinds = { prompt: kind(result?.prompt), issue: kind(result?.issue) };
+    const usable = k => k === 'string' || k === 'undefined' || k === 'null';
+    if (!result || !usable(kinds.prompt) || !usable(kinds.issue) ||
+        (kinds.prompt !== 'string' && kinds.issue !== 'string')) {
       say($, 'invalid-reply', 'Rewrite returned an invalid result; draft kept.',
-        { ms: ms(), answered, chars: typeof text === 'string' ? text.length : -1, parsed: Boolean(result) }); return;
+        { ms: ms(), answered, chars: typeof text === 'string' ? text.length : -1, parsed: Boolean(result), kinds }); return;
     }
     if (result.issue) { say($, 'issue', result.issue.slice(0, 400), { ms: ms() }); return; }
-    const replacement = result.prompt.trim();
+    const replacement = (result.prompt ?? '').trim();
     if (!replacement || replacement.length > 48000) { say($, 'empty-or-long', 'Rewrite was empty or too long; draft kept.', { ms: ms() }); return; }
     if (await $.session.model() !== model) { say($, 'model-changed', 'Model changed; draft kept. Try again.', { ms: ms() }); return; }
     await settled();
@@ -177,8 +184,9 @@ async function improve($) {
       // the rewrite runs and the draft is intact on return, so keep it; a real send or
       // clear reports a change and withdraws it.
       held = { original, replacement, revision, model, guidanceNote, at: Date.now() };
+      notice = HELD_NOTICE;
       log($, 'held', { ms: ms(), origLen: original.length });
-      setTimeout(() => land($), 1500);
+      landLater($, 1500);
       return;
     }
     if (current.text !== original && squash(current.text) !== squash(original)) {
@@ -220,28 +228,39 @@ async function put($, before, replacement, code, data) {
   return true;
 }
 
+const HELD_NOTICE = 'Rewrite ready; it goes in when your draft is back in the box.';
+const HELD_MS = 12 * 60 * 60 * 1000;
+// One timer at a time: every redraw also checks, and each used to start a timer of its own.
+function landLater($, delay) {
+  clearTimeout(landTimer);
+  landTimer = setTimeout(() => land($), delay);
+}
 // Land a held rewrite once the box shows the original draft again. Re-checked on every
-// redraw, on a resync, and every 2 s; gives up after 15 minutes or if the draft changed.
+// redraw, on a resync, and on a timer: every 2 s for 15 minutes, then every 15 s. Gives up
+// after 12 hours or if the draft changed.
 async function land($) {
   const h = held;
   if (!h || pending || checking) return;
   checking = true;
   try {
-    if (Date.now() - h.at > 15 * 60 * 1000) { held = null; log($, 'held-expired'); return; }
+    const age = Date.now() - h.at;
+    const again = age > 15 * 60 * 1000 ? 15000 : 2000;
+    if (age > HELD_MS) { held = null; notice = ''; log($, 'held-expired'); redraw($); return; }
     await settled();
     const current = await $.prompt.read();
     if (held !== h) return;
-    if (!current.text.trim()) { setTimeout(() => land($), 2000); return; }
+    if (!current.text.trim()) { landLater($, again); return; }
     held = null;
     if (squash(current.text) !== squash(h.original)) {
-      log($, 'held-dropped', drift(h.original, current.text)); return;
+      notice = '';
+      log($, 'held-dropped', drift(h.original, current.text)); redraw($); return;
     }
     if (await put($, current.text, h.replacement, 'held-landed', { waited: Date.now() - h.at }))
       $.ui.toast(`Improved for ${h.model || 'current model unverified'}${h.guidanceNote}. Review before sending.`, { timeoutMs: 4000 });
     redraw($);
   } catch (err) {
     log($, 'held-failed', { error: typeof err?.name === 'string' ? err.name.slice(0, 40) : typeof err });
-    if (held === h) setTimeout(() => land($), 2000);
+    if (held === h) landLater($, 2000);
   } finally {
     checking = false;
   }
@@ -293,7 +312,7 @@ function controls($, e) {
     Box({ flexDirection: 'row', gap: 1, children: buttons }),
     ...(notice ? [Text({ dimColor: true, children: [notice] }),
       Button({ key: 'dismiss-notice', label: 'Dismiss', plain: true, dimColor: true,
-        onPress: () => { notice = ''; redraw($); } })] : []),
+        onPress: () => { notice = ''; held = null; redraw($); } })] : []),
   ];
 }
 

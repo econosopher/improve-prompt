@@ -82,8 +82,9 @@ It uses the current session's model and credentials. Your normal model usage
 applies. Typing or sending while a rewrite runs discards its result. **Cancel
 rewrite** keeps the draft but does not cancel provider billing for the request.
 Failures and essential ambiguities leave the draft in place. If you switch to another chat while a rewrite runs, it
-waits and drops in by itself when you come back to the same draft (Undo works as
-usual); if the draft changed or was sent meanwhile, it is quietly dropped.
+waits for up to 12 hours, says **Rewrite ready** beside the button, and drops in by
+itself when you come back to the same draft (Undo works as usual). **Dismiss** throws
+it away; if the draft changed or was sent meanwhile, it is quietly dropped.
 
 Only the draft and saved guidance go to the rewrite call. Conversation history
 and attachments are not read. An exact saved profile takes precedence. Other
@@ -116,6 +117,11 @@ Optional diagnostics: create `~/Library/Logs/improve-prompt/` and the button
 writes one small file per session there, listing outcome codes and timings
 (press, improved, draft-changed, resync, invalid-reply and so on). It never
 records draft, reply or error text. Delete the folder to turn it off.
+
+Desktop sessions over SSH: the app copies plugins to the remote computer without
+their `hooks/` folder, so the button needs its own install there. On that computer run
+`claude plugin marketplace add econosopher/improve-prompt`, then
+`claude plugin install improve-prompt@improve-prompt`, and start a new session.
 
 To disable the button: `claude plugin disable improve-prompt@improve-prompt`.
 This does not delete the standalone skill or its model guidance.

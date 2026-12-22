@@ -351,6 +351,63 @@ test('whitespace-only drift with no edit event still applies the rewrite', async
 });
 
 
+test('a reply that leaves out the empty field is used; one with neither or a wrong type is refused', async t => {
+  for (const [name, reply, expected, shown] of [
+    ['no issue', { prompt: 'Better.' }, 'Better.'],
+    ['null issue', { prompt: 'Better.', issue: null }, 'Better.'],
+    ['no prompt', { issue: 'Which format?' }, null, 'Which format?'],
+    ['neither', { rewritten: 'Better.' }, null, 'invalid result'],
+    ['issue not text', { prompt: 'Better.', issue: ['x'] }, null, 'invalid result'],
+  ]) await t.test(name, async () => {
+    const h = await host(), original = h.state.text;
+    const done = h.press('improve-draft');
+    await h.started();
+    h.resolve(JSON.stringify(reply));
+    await done;
+    assert.equal(h.state.text, expected ?? original);
+    if (shown) assert.ok(JSON.stringify(await h.render()).includes(shown));
+  });
+});
+
+const hold = async () => {
+  const h = await host(), read = h.$.prompt.read;
+  const done = h.press('improve-draft');
+  await h.started();
+  h.$.prompt.read = async () => ({ text: '', cursor: 0 });
+  h.resolve(JSON.stringify({ prompt: 'Rewritten.', issue: '' }));
+  await done;
+  return { h, back: () => { h.$.prompt.read = read; } };
+};
+const pause = () => new Promise(r => setTimeout(r, 50));
+
+test('a waiting rewrite says so, and the message goes once it lands', async () => {
+  const { h, back } = await hold();
+  assert.ok(JSON.stringify(await h.render()).includes('Rewrite ready'));
+  back(); await h.render(); await pause();
+  assert.equal(h.state.text, 'Rewritten.');
+  assert.ok(!JSON.stringify(await h.render()).includes('Rewrite ready'));
+});
+
+test('a waiting rewrite survives past 15 minutes and goes after 12 hours', async t => {
+  const now = Date.now;
+  t.after(() => { Date.now = now; });
+  for (const [hours, lands] of [[1, true], [13, false]]) await t.test(`${hours} h`, async () => {
+    Date.now = now;
+    const { h, back } = await hold(), original = h.state.text;
+    Date.now = () => now() + hours * 3600e3;
+    back(); await h.render(); await pause();
+    assert.equal(h.state.text, lands ? 'Rewritten.' : original);
+    assert.ok(!JSON.stringify(await h.render()).includes('Rewrite ready'));
+  });
+});
+
+test('Dismiss throws a waiting rewrite away', async () => {
+  const { h, back } = await hold(), original = h.state.text;
+  await h.press('dismiss-notice');
+  back(); await h.render(); await pause();
+  assert.equal(h.state.text, original);
+});
+
 const waitFor = async (cond, ms = 6000) => { for (let i = 0; i < ms / 20 && !await cond(); i++) await new Promise(r => setTimeout(r, 20)); };
 
 test('box reads empty mid-rewrite (another chat): the rewrite lands by itself when the draft is back, with Undo', async () => {
